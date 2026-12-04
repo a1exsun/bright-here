@@ -18,10 +18,9 @@ fi
 
 RELEASE_NOTES="## What's Changed
 
-- Add per-display brightness control modes for external displays: System, Gamma, DDC/CI, and Overlay.
-- Restore DDC, Gamma, and Overlay state when refreshing display capabilities.
-- Simplify DDC/CI control and reset behavior, including raw DDC value restoration.
-- Clean up the debug panel and keep it focused on pointer/display routing diagnostics.
+- Add an optional idle display-off that sets brightness to 0 after a chosen idle time instead of sleeping the display, so the Mac does not lock and AI agents or other long-running tasks keep working.
+- Keep macOS from sleeping the display or the Mac on idle while the option is on.
+- Pause idle display-off while a video is playing or another app keeps the display awake.
 
 ## Install
 
