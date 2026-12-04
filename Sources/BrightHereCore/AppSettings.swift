@@ -2,6 +2,7 @@ import Foundation
 
 public struct AppSettings: Codable, Equatable, Sendable {
     public static let defaultBrightnessStep: Float = 0.03125
+    public static let idleDimMinuteOptions = [1, 2, 5, 10, 15, 30, 60]
 
     public var isEnabled: Bool
     public var launchAtLogin: Bool
@@ -11,6 +12,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var brightnessStep: Float
     public var brightnessControlMode: BrightnessControlMode
     public var displayBrightnessControlModes: [String: BrightnessControlMode]
+    public var idleDimEnabled: Bool
+    public var idleDimMinutes: Int
 
     public init(
         isEnabled: Bool = true,
@@ -20,7 +23,9 @@ public struct AppSettings: Codable, Equatable, Sendable {
         autoUpdateEnabled: Bool = true,
         brightnessStep: Float = Self.defaultBrightnessStep,
         brightnessControlMode: BrightnessControlMode = .system,
-        displayBrightnessControlModes: [String: BrightnessControlMode] = [:]
+        displayBrightnessControlModes: [String: BrightnessControlMode] = [:],
+        idleDimEnabled: Bool = false,
+        idleDimMinutes: Int = 10
     ) {
         self.isEnabled = isEnabled
         self.launchAtLogin = launchAtLogin
@@ -30,6 +35,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
         self.brightnessStep = brightnessStep
         self.brightnessControlMode = brightnessControlMode
         self.displayBrightnessControlModes = displayBrightnessControlModes
+        self.idleDimEnabled = idleDimEnabled
+        self.idleDimMinutes = idleDimMinutes
     }
 
     public func brightnessControlMode(for display: ManagedDisplay) -> BrightnessControlMode {
@@ -66,6 +73,8 @@ public final class UserDefaultsSettingsStore: SettingsStoring {
         static let brightnessStep = "brightnessStep"
         static let brightnessControlMode = "brightnessControlMode"
         static let displayBrightnessControlModes = "displayBrightnessControlModes"
+        static let idleDimEnabled = "idleDimEnabled"
+        static let idleDimMinutes = "idleDimMinutes"
     }
 
     private let defaults: UserDefaults
@@ -83,7 +92,9 @@ public final class UserDefaultsSettingsStore: SettingsStoring {
             autoUpdateEnabled: defaults.object(forKey: Key.autoUpdateEnabled) as? Bool ?? true,
             brightnessStep: loadedBrightnessStep(),
             brightnessControlMode: loadedBrightnessControlMode(),
-            displayBrightnessControlModes: loadedDisplayBrightnessControlModes()
+            displayBrightnessControlModes: loadedDisplayBrightnessControlModes(),
+            idleDimEnabled: defaults.object(forKey: Key.idleDimEnabled) as? Bool ?? false,
+            idleDimMinutes: defaults.object(forKey: Key.idleDimMinutes) as? Int ?? 10
         )
     }
 
@@ -99,6 +110,8 @@ public final class UserDefaultsSettingsStore: SettingsStoring {
             settings.displayBrightnessControlModes.mapValues(\.rawValue),
             forKey: Key.displayBrightnessControlModes
         )
+        defaults.set(settings.idleDimEnabled, forKey: Key.idleDimEnabled)
+        defaults.set(settings.idleDimMinutes, forKey: Key.idleDimMinutes)
     }
 
     private func loadedBrightnessStep() -> Float {

@@ -29,7 +29,9 @@ struct SettingsStoreTests {
             brightnessControlMode: .gamma,
             displayBrightnessControlModes: [
                 "vendor:1:product:2:serial:3": .ddcCI
-            ]
+            ],
+            idleDimEnabled: true,
+            idleDimMinutes: 30
         )
 
         store.save(expected)
