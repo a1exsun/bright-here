@@ -152,6 +152,13 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
     private let decoder = SystemDefinedEventDecoder()
     private let log = AppLog()
     private let brightnessOverlay = BrightnessOverlayPresenter()
+    private let displaySleepAssertion = DisplaySleepAssertion()
+    private lazy var idleDimmer = IdleDisplayDimmer { [unowned self] in
+        displayProvider.allKnownDisplays()
+            .filter { $0.isOnline && $0.isActive }
+            .map { ($0.id, brightnessControllers.controller(for: effectiveBrightnessControlMode(for: $0))) }
+    }
+    private var idleDimTimer: Timer?
     private lazy var updater = SparkleUpdateController(log: log) { [weak self] status in
         self?.model?.runtimeStatus = status
     }
@@ -198,9 +205,14 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
         false
     }
 
+    func applicationWillTerminate(_ notification: Notification) {
+        idleDimmer.restore()
+    }
+
     func settingsDidChange(_ settings: AppSettings) {
         configureStatusItem(show: settings.showMenuBarIcon)
         updater.applySettings(settings)
+        configureIdleDim(settings)
         model?.refreshPermissionStatus()
         refreshBrightnessModeAvailability()
     }
@@ -326,6 +338,35 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
         log.info("Opened GitHub issue URL and copied recent error logs")
     }
 
+    private func configureIdleDim(_ settings: AppSettings) {
+        guard settings.idleDimEnabled else {
+            idleDimTimer?.invalidate()
+            idleDimTimer = nil
+            idleDimmer.restore()
+            displaySleepAssertion.release()
+            return
+        }
+
+        displaySleepAssertion.hold(reason: "Bright Here turns displays off by brightness so the Mac stays unlocked")
+        if idleDimTimer == nil {
+            scheduleIdleDimTick()
+        }
+    }
+
+    private func scheduleIdleDimTick() {
+        // Poll fast while dimmed so the display returns promptly on input.
+        let interval: TimeInterval = idleDimmer.isDimmed ? 0.2 : 2
+        idleDimTimer = Timer.scheduledTimer(withTimeInterval: interval, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else {
+                    return
+                }
+                self.idleDimmer.update(timeout: TimeInterval(self.model.settings.idleDimMinutes * 60))
+                self.scheduleIdleDimTick()
+            }
+        }
+    }
+
     private func startEventTap() {
         guard !eventTapStarted else {
             model?.setHotkeyListenerActive(true)
@@ -376,6 +417,12 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
         }
         guard let keyEvent = decoder.decode(subtype: Int(nsEvent.subtype.rawValue), data1: nsEvent.data1) else {
             return false
+        }
+
+        // The first brightness key press only wakes a dimmed display.
+        if idleDimmer.isDimmed {
+            idleDimmer.restore()
+            return true
         }
 
         let direction: BrightnessDirection = keyEvent == .brightnessUp ? .up : .down
@@ -1418,6 +1465,7 @@ struct SettingsView: View {
             }
 
             Toggle("Show brightness overlay", isOn: binding(\.showBrightnessOverlay))
+            idleDimControl
             Toggle("Automatic updates", isOn: binding(\.autoUpdateEnabled))
             Toggle("Launch at login", isOn: Binding(
                 get: { model.settings.launchAtLogin },
@@ -1451,6 +1499,35 @@ struct SettingsView: View {
         .padding(14)
         .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
+
+    private var idleDimControl: some View {
+        HStack(spacing: 8) {
+            Toggle("Turn off display without locking after", isOn: binding(\.idleDimEnabled))
+            Picker("Idle time", selection: binding(\.idleDimMinutes)) {
+                ForEach(AppSettings.idleDimMinuteOptions, id: \.self) { minutes in
+                    Text("\(minutes) min").tag(minutes)
+                }
+            }
+            .labelsHidden()
+            .fixedSize()
+            .disabled(!model.settings.idleDimEnabled)
+            Image(systemName: "exclamationmark.circle")
+                .foregroundStyle(.secondary)
+                .help(Self.idleDimHelp)
+                .accessibilityLabel("About turning off the display without locking")
+            Spacer()
+        }
+    }
+
+    private static let idleDimHelp = """
+    When you are idle for the chosen time, Bright Here sets every display's brightness to 0. Move the mouse or press any key to bring it back.
+
+    Unlike the macOS "Turn display off" setting, the display never actually sleeps, so your Mac does not lock. While this is on, Bright Here also stops macOS from sleeping the display or the Mac on idle.
+
+    Use it to keep AI agents, remote sessions, and other long-running tasks working while you are away from the screen.
+
+    Paused while a video is playing, or while another app keeps the display awake.
+    """
 
     private var brightnessControlModePicker: some View {
         VStack(alignment: .leading, spacing: 10) {
